@@ -1,0 +1,779 @@
+{
+  "info": {
+    "name": "Independent Makers Marketplace",
+    "description": "Run the folders in order against a running app. Every request checks its own response.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Sample walkthrough",
+      "item": [
+        {
+          "name": "Create Clay Studio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"returns the DTO fields\", () => { const b = pm.response.json(); pm.expect(b).to.have.all.keys(['id','shopName','email','description','tags']); });",
+                  "pm.collectionVariables.set('profileId', pm.response.json().id);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Unique emails, so the collection can run more than once",
+                  "pm.collectionVariables.set('run', Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Clay Studio\",\n  \"email\": \"clay.{{run}}@example.test\",\n  \"description\": \"Makes ceramic kitchenware\",\n  \"tags\": [\n    \"ceramics\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create Glazed tea mug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"returns the DTO fields\", () => { const b = pm.response.json(); pm.expect(b).to.have.all.keys(['id','name','description','tags','ownerId']); });",
+                  "pm.collectionVariables.set('listingId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Glazed tea mug\",\n  \"description\": \"Handmade blue stoneware mug\",\n  \"tags\": [\n    \"drinkware\"\n  ],\n  \"ownerId\": {{profileId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Find the profile by tag (mixed case)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"contains Clay Studio\", () => { const b = pm.response.json(); pm.expect(b.map(x => x.id)).to.include(pm.collectionVariables.get('profileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles/search?tag=CeRaMiCs"
+          }
+        },
+        {
+          "name": "Find the listing by tag (mixed case)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"contains the mug\", () => { const b = pm.response.json(); pm.expect(b.map(x => x.id)).to.include(pm.collectionVariables.get('listingId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/search?tag=DrinkWare"
+          }
+        },
+        {
+          "name": "Get the listing through its owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"only the mug\", () => { const b = pm.response.json(); pm.expect(b.map(x => x.id)).to.eql([pm.collectionVariables.get('listingId')]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/by-owner/{{profileId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Profiles",
+      "item": [
+        {
+          "name": "List profiles",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"contains Clay Studio\", () => { const b = pm.response.json(); pm.expect(b.map(x => x.id)).to.include(pm.collectionVariables.get('profileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles"
+          }
+        },
+        {
+          "name": "Get profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns the DTO fields\", () => { const b = pm.response.json(); pm.expect(b).to.have.all.keys(['id','shopName','email','description','tags']); pm.expect(b.shopName).to.eql('Clay Studio'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}"
+          }
+        },
+        {
+          "name": "Replace profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"every field changed, ID kept\", () => { const b = pm.response.json(); pm.expect(b).to.eql({ id: pm.collectionVariables.get('profileId'), shopName: 'Clay Studio Goa', email: 'goa.' + pm.collectionVariables.get('run') + '@example.test', description: 'Makes stoneware', tags: ['ceramics', 'stoneware'] }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Clay Studio Goa\",\n  \"email\": \"goa.{{run}}@example.test\",\n  \"description\": \"Makes stoneware\",\n  \"tags\": [\n    \"ceramics\",\n    \"stoneware\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Patch profile (one field, one explicit null)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"only shopName changed\", () => { const b = pm.response.json(); pm.expect(b.shopName).to.eql('Clay Studio'); pm.expect(b.description).to.eql('Makes stoneware'); pm.expect(b.tags).to.eql(['ceramics', 'stoneware']); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Clay Studio\",\n  \"description\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Search with no match",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns an empty array\", () => { const b = pm.response.json(); pm.expect(b).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles/search?tag=no-such-tag-{{run}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Listings",
+      "item": [
+        {
+          "name": "List listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"contains the mug\", () => { const b = pm.response.json(); pm.expect(b.map(x => x.id)).to.include(pm.collectionVariables.get('listingId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings"
+          }
+        },
+        {
+          "name": "Get listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns the DTO fields\", () => { const b = pm.response.json(); pm.expect(b).to.have.all.keys(['id','name','description','tags','ownerId']); pm.expect(b.ownerId).to.eql(pm.collectionVariables.get('profileId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}"
+          }
+        },
+        {
+          "name": "Replace listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"every field changed, ID and owner kept\", () => { const b = pm.response.json(); pm.expect(b).to.eql({ id: pm.collectionVariables.get('listingId'), name: 'Glazed mug', description: 'Blue mug', tags: ['drinkware', 'mugs'], ownerId: pm.collectionVariables.get('profileId') }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Glazed mug\",\n  \"description\": \"Blue mug\",\n  \"tags\": [\n    \"drinkware\",\n    \"mugs\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Patch listing (one field, one explicit null)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"only description changed\", () => { const b = pm.response.json(); pm.expect(b.description).to.eql('Handmade blue mug'); pm.expect(b.name).to.eql('Glazed mug'); pm.expect(b.tags).to.eql(['drinkware', 'mugs']); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Handmade blue mug\",\n  \"tags\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Search with no match",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns an empty array\", () => { const b = pm.response.json(); pm.expect(b).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/search?tag=no-such-tag-{{run}}"
+          }
+        },
+        {
+          "name": "Create a profile without listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"tags default to none\", () => { const b = pm.response.json(); pm.expect(b.tags).to.eql([]); });",
+                  "pm.collectionVariables.set('emptyProfileId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Empty Shop\",\n  \"email\": \"empty.{{run}}@example.test\",\n  \"description\": \"No listings yet\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Owner without listings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"returns an empty array\", () => { const b = pm.response.json(); pm.expect(b).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/by-owner/{{emptyProfileId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Errors",
+      "item": [
+        {
+          "name": "400: invalid email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Clay\",\n  \"email\": \"not-an-email\",\n  \"description\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400: PUT without all fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles/{{profileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Clay\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400: PATCH with a blank name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \" \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "400: blank search tag",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles/search?tag="
+          }
+        },
+        {
+          "name": "400: ID is not a number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/abc"
+          }
+        },
+        {
+          "name": "404: missing profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/profiles/0"
+          }
+        },
+        {
+          "name": "404: missing listing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/0"
+          }
+        },
+        {
+          "name": "404: create a listing for an unknown owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Mug\",\n  \"description\": \"x\",\n  \"ownerId\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "404: listings of an unknown owner",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/by-owner/0"
+          }
+        },
+        {
+          "name": "409: create with a used email (other case)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopName\": \"Copy\",\n  \"email\": \"GOA.{{run}}@example.test\",\n  \"description\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "409: patch to a used email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/profiles/{{emptyProfileId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"goa.{{run}}@example.test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

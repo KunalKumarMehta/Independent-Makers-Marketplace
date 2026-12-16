@@ -1,0 +1,21 @@
+# Local development database. Reachable from this machine only.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: marketplace
+      POSTGRES_USER: ${DB_USERNAME:-marketplace}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-marketplace}
+    ports:
+      # 5433 so it can run next to another PostgreSQL on 5432
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - marketplace-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  marketplace-data:
