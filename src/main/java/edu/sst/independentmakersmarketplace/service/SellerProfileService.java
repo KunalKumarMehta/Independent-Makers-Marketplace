@@ -1,25 +1,27 @@
 package edu.sst.independentmakersmarketplace.service;
 
 import edu.sst.independentmakersmarketplace.dto.SellerProfileCreateRequest;
+import edu.sst.independentmakersmarketplace.dto.SellerProfilePageResponse;
 import edu.sst.independentmakersmarketplace.dto.SellerProfilePatchRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileReplaceRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileResponse;
 import edu.sst.independentmakersmarketplace.entity.SellerProfile;
+import edu.sst.independentmakersmarketplace.exception.DuplicateSellerProfileEmailAddress;
+import edu.sst.independentmakersmarketplace.exception.InvalidRequestException;
+import edu.sst.independentmakersmarketplace.exception.SellerProfileNotFoundException;
 import edu.sst.independentmakersmarketplace.repository.SellerProfileRepository;
 import org.hibernate.exception.ConstraintViolationException;
+import org.hibernate.exception.ConstraintViolationException.ConstraintKind;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 // Repeatable read, so a record and its tags come from the same moment
@@ -37,8 +39,8 @@ public class SellerProfileService {
         return save(new SellerProfile(), request.shopName(), request.email(), request.description(), request.tags());
     }
 
-    public List<SellerProfileResponse> findAll() {
-        return profiles.findAll(Sort.by("id")).stream().map(SellerProfileService::toResponse).toList();
+    public SellerProfilePageResponse findAll(int page, int size) {
+        return toPage(profiles.findAll(Paging.byId(page, size)), page);
     }
 
     public SellerProfileResponse findById(Long id) {
@@ -52,52 +54,63 @@ public class SellerProfileService {
 
     @Transactional
     public SellerProfileResponse patch(Long id, SellerProfilePatchRequest request) {
-        return save(found(id, profiles.findWithLockById(id)), request.shopName(), request.email(), request.description(), request.tags());
+        return save(found(id, profiles.findWithLockById(id)), request.getShopName(), request.getEmail(),
+                request.getDescription(), request.getTags());
     }
 
-    public List<SellerProfileResponse> searchByTag(String tag) {
-        return profiles.findDistinctByTag(tag.trim()).stream().map(SellerProfileService::toResponse).toList();
+    public SellerProfilePageResponse searchByTag(String tag, int page, int size) {
+        return toPage(profiles.findDistinctByTag(tag.trim(), Paging.byId(page, size)), page);
     }
 
     private static SellerProfile found(Long id, Optional<SellerProfile> profile) {
-        return profile.orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "Seller profile " + id + " not found"));
+        return profile.orElseThrow(() -> new SellerProfileNotFoundException(id));
     }
 
     /** Applies the values that are not null, then saves. */
     private SellerProfileResponse save(SellerProfile profile, String shopName, String email, String description,
-                                       Set<String> tags) {
+                                       List<String> tags) {
         if (email != null) {
             String normalized = email.toLowerCase(Locale.ROOT);
+            // A few letters get longer in lower case
+            if (normalized.length() > 254) {
+                throw new InvalidRequestException("Email must be at most 254 characters in lower case");
+            }
             // Runs before any setter, because the query would flush a changed profile
             profiles.findByEmailIgnoreCase(normalized)
                     .filter(other -> !other.getId().equals(profile.getId()))
                     .ifPresent(other -> {
-                        throw emailConflict();
+                        throw new DuplicateSellerProfileEmailAddress();
                     });
             profile.setEmail(normalized);
         }
         if (shopName != null) {
-            profile.setShopName(shopName.trim());
+            profile.setShopName(shopName);
         }
         if (description != null) {
-            profile.setDescription(description.trim());
+            profile.setDescription(description);
         }
         if (tags != null) {
-            profile.setTags(tags.stream().map(String::trim).collect(Collectors.toSet()));
+            profile.setTags(new HashSet<>(tags));
         }
         try {
             profiles.save(profile);
             profiles.flush();
         } catch (DataIntegrityViolationException e) {
-            // A concurrent request took the email after the check above. Other data errors are not conflicts.
-            throw e.getCause() instanceof ConstraintViolationException ? emailConflict() : e;
+            // A concurrent request took the email after the check above
+            if (e.getCause() instanceof ConstraintViolationException violation
+                    && violation.getKind() == ConstraintKind.UNIQUE) {
+                throw new DuplicateSellerProfileEmailAddress();
+            }
+            throw e;
         }
         return toResponse(profile);
     }
 
-    private static ResponseStatusException emailConflict() {
-        return new ResponseStatusException(HttpStatus.CONFLICT, "Email is already used by another profile");
+    /** Reports the requested page number, which can be higher than the one Paging let the database read. */
+    private static SellerProfilePageResponse toPage(Page<SellerProfile> found, int page) {
+        return new SellerProfilePageResponse(found.map(SellerProfileService::toResponse).getContent(), page, found.getSize(),
+                found.getTotalElements(), found.getTotalPages(),
+                page == 0 || found.getTotalElements() == 0, page >= found.getTotalPages() - 1);
     }
 
     private static SellerProfileResponse toResponse(SellerProfile profile) {

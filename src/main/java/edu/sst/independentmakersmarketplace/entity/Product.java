@@ -34,9 +34,9 @@ public class Product {
     @Column(name = "tag", nullable = false)
     private Set<String> tags = new HashSet<>();
 
-    /** The seller who created the listing. Never changes. */
+    /** The seller of the listing. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "owner_id", nullable = false, updatable = false)
+    @JoinColumn(name = "owner_id", nullable = false)
     private SellerProfile owner;
 
     public Long getId() {

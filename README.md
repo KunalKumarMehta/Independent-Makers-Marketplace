@@ -2,7 +2,7 @@
 
 REST API for a directory of sellers and a catalog of their products. Spring Boot 4.1, Spring Data JPA and PostgreSQL.
 
-This is Lab 02: the SellerProfile and Product modules. Prices, stock, carts, orders, authentication, pagination and a global error handler are not part of it.
+It has the SellerProfile and Product modules from Lab 02, extended with request validation, pagination and central error handling. Prices, stock, carts, orders and authentication are not part of it.
 
 ## Setup
 
@@ -42,20 +42,44 @@ To use your own PostgreSQL server, create an empty database and set all three va
 | Method | Path | Success | Errors |
 |---|---|---|---|
 | POST | `/api/profiles` | 201 | 400, 409 |
-| GET | `/api/profiles` | 200 | |
+| GET | `/api/profiles` | 200 | 400 |
 | GET | `/api/profiles/{id}` | 200 | 400, 404 |
 | PUT | `/api/profiles/{id}` | 200 | 400, 404, 409 |
 | PATCH | `/api/profiles/{id}` | 200 | 400, 404, 409 |
 | GET | `/api/profiles/search?tag=ceramics` | 200 | 400 |
 | POST | `/api/listings` | 201 | 400, 404 (owner) |
-| GET | `/api/listings` | 200 | |
+| GET | `/api/listings` | 200 | 400 |
 | GET | `/api/listings/{id}` | 200 | 400, 404 |
-| PUT | `/api/listings/{id}` | 200 | 400, 404 |
-| PATCH | `/api/listings/{id}` | 200 | 400, 404 |
+| PUT | `/api/listings/{id}` | 200 | 400, 404 (listing or owner) |
+| PATCH | `/api/listings/{id}` | 200 | 400, 404 (listing or owner) |
 | GET | `/api/listings/search?tag=drinkware` | 200 | 400 |
 | GET | `/api/listings/by-owner/{ownerId}` | 200 | 400, 404 (owner) |
 
-400 is invalid input, 404 a missing record or owner, 409 an email that another profile uses. A list or search without matches returns `[]`. Lists and searches are sorted by ID.
+400 is invalid input, 404 a missing record or owner, 409 an email that another profile uses.
+
+### Pagination
+
+The five GET routes that return a collection (both lists, both searches and `by-owner`) accept `page` (from 0, default 0) and `size` (1 to 100, default 10). Results are sorted by ID.
+
+```sh
+curl 'localhost:8080/api/profiles/search?tag=ceramics&page=0&size=5'
+```
+
+```json
+{"content":[{"id":1,"shopName":"Clay Studio","email":"clay@example.test","description":"Makes ceramic kitchenware","tags":["ceramics"]}],"page":0,"size":5,"totalElements":1,"totalPages":1,"first":true,"last":true}
+```
+
+A page after the last one is a 200 with empty `content` and the correct totals. Without any matches, `totalPages` is 0 and `first` and `last` are both true.
+
+### Errors
+
+Every error has the same JSON body. `errors` maps field or parameter names to messages and is `{}` when the error is not about a field.
+
+```json
+{"status":400,"message":"Validation failed","path":"/api/profiles","errors":{"email":"must be a well-formed email address","tags[1]":"must not be blank"}}
+```
+
+`GlobalExceptionHandler` builds them. An unexpected exception is a 500 with the message `Internal server error`; the cause is only in the server log. Errors from Spring itself, such as 405, 406 and 415, keep their status.
 
 ### Examples
 
@@ -106,7 +130,7 @@ curl -X PATCH localhost:8080/api/listings/1 -H 'Content-Type: application/json' 
   -d '{"description": "Blue stoneware mug, 300 ml"}'
 
 curl -X PUT localhost:8080/api/listings/1 -H 'Content-Type: application/json' \
-  -d '{"name": "Tea mug", "description": "Blue mug", "tags": ["drinkware", "mugs"]}'
+  -d '{"name": "Tea mug", "description": "Blue mug", "tags": ["drinkware", "mugs"], "ownerId": 1}'
 ```
 
 ## DTO decisions
@@ -115,31 +139,49 @@ Controllers accept and return only DTOs. The services map them to and from the e
 
 | | Create | Replace (PUT) | Patch | Response |
 |---|---|---|---|---|
-| SellerProfile | `shopName`, `email`, `description`, optional `tags` | the same, all required | the same, all optional | the same and `id` |
-| Product | `name`, `description`, `ownerId`, optional `tags` | `name`, `description`, `tags`, all required | the same, all optional | the same, `id` and `ownerId` |
+| SellerProfile | `shopName`, `email`, `description`, `tags`, all required | the same, all required | the same, all optional | the same and `id` |
+| Product | `name`, `description`, `tags`, `ownerId`, all required | the same, all required | the same, all optional | the same and `id` |
 
+| Field | Rule |
+|---|---|
+| `shopName`, `name` | 2 to 100 characters |
+| `email` | Valid address, at most 254 characters |
+| `description` | 5 to 1000 characters |
+| `tags` | 0 to 10 tags of 1 to 40 characters |
+| `ownerId`, IDs in the path | Positive integer |
+| `tag` in a search | Required, 1 to 40 characters |
+
+- **Spaces** around names, descriptions and tags are removed before the length is checked. An email with spaces around it is a 400.
 - **PUT** takes the full editable state. A missing or null field is a 400, so a client cannot clear a field by accident.
-- **PATCH** changes only the fields that are sent. **An explicit `null` counts as not sent**, so the field keeps its value. No field can be empty in the database except `tags`, and `"tags": []` removes all tags.
+- **PATCH** changes only the fields that are sent. **An explicit `null` is a 400.** `{}` is valid and changes nothing. `"tags": []` removes all tags. The PATCH DTOs are classes and not records, because Jackson gives a record `null` for an omitted field too.
 - **Tags** are replaced as a whole by PUT and PATCH. They keep their letter case. Search compares the complete tag and ignores case.
-- **The owner of a listing never changes**, because a listing belongs to the seller who created it. PUT and PATCH have no `ownerId`.
+- **The owner of a listing** is part of its replaceable state, so PUT needs `ownerId`. PUT and PATCH can move a listing to another existing profile. In Lab 02 the owner was fixed.
 - **IDs** are generated. An `id` in a request body is ignored, like any other unknown field.
 - **Emails** are stored in lower case. The unique constraint then also rejects an email that differs only in case, even when two requests arrive at the same time.
 - **Overlapping updates** of one record run one after the other (row lock), so two PATCH requests on different fields both keep their change.
-- Spaces around names, descriptions and tags are removed. Limits: 255 characters for names and emails, 2000 for descriptions, 50 per tag. Text with a NUL character (`\u0000`) is a 400, because PostgreSQL cannot store it.
+- Text with a NUL character (`\u0000`) or half of a surrogate pair (a broken emoji) is a 400, because PostgreSQL cannot store it.
 
 ## Verification
 
-`./mvnw test` runs 39 tests against PostgreSQL. All pass.
+`./mvnw test` runs 82 tests against PostgreSQL. All pass.
 
 | Check | Result | Where |
 |---|---|---|
 | Create, list, get, replace, patch, search in both modules | Pass | `ApiIntegrationTests` |
 | GET responses contain exactly the DTO fields | Pass | `readsReturnTheDtoFields` |
-| PUT replaces every field, keeps ID and owner | Pass | `putReplacesEveryEditableFieldButNotIdOrOwner` |
-| PATCH of one field keeps the rest, null is ignored | Pass | `patchChangesOnlySentFieldsAndTreatsNullAsOmitted` |
+| PUT replaces every field, keeps the ID | Pass | `putReplacesEveryFieldButTheId` |
+| PATCH of one field keeps the rest, `{}` changes nothing | Pass | `patchChangesOnlySentFields`, `emptyPatchChangesNothing` |
 | Mixed-case search, whole tag only, no duplicates, no results | Pass | `searchMatchesWholeTagInAnyCaseAndReturnsEachRecordOnce` |
 | Listings of an owner, of an owner without listings, of an unknown owner | Pass | `listingsAreFoundThroughTheirOwner` |
-| Invalid input is a 400 | Pass | `invalidBodiesAreRejected`, `invalidParametersAreRejected`, `tooLongValuesAreRejected` |
+| Invalid POST, PUT and PATCH bodies are a 400 that names the field, and change nothing | Pass | `invalidBodiesAreRejectedAndChangeNothing`, `lengthsAreCheckedAfterTrimming` |
+| Invalid IDs, tags, `page` and `size` are a 400 | Pass | `invalidParametersAreRejected`, `allCollectionsArePaged` |
+| All five paged routes: every record once, in ID order, correct totals, out-of-range page | Pass | `allCollectionsArePaged` |
+| A collection without matches | Pass | `collectionsWithoutMatchesAreFirstAndLastPage` |
+| A record with two matching tags is counted once | Pass | `searchCountsARecordOnceWhenTwoOfItsTagsMatch` |
+| Same error body for 400, 404, 405, 406 and 415 | Pass | `errorsHaveTheSameShape` |
+| A write whose `Accept` header excludes JSON is a 406 and changes nothing | Pass | `writeThatDoesNotAcceptJsonChangesNothing` |
+| Undecodable query string is a 400, multipart body a 415, on the real server | Pass | `HttpServerTests` |
+| Simulated unexpected exception: safe 500, cause in the log | Pass | `GlobalExceptionHandlerTests` |
 | Lists stay in ID order after an update | Pass | `listsStayInIdOrderAfterAnUpdate` |
 | Missing record or owner is a 404 | Pass | `missingRecordsAndOwnersAreNotFound` |
 | Duplicate email is a 409 in any case | Pass | `emailOfAnotherProfileIsRejectedInAnyCase` |
@@ -149,4 +191,4 @@ Controllers accept and return only DTOs. The services map them to and from the e
 
 ### Postman
 
-Import `postman/Independent-Makers-Marketplace.postman_collection.json` and run the folders in order against a running app. It has 28 requests: the sample walkthrough, both modules and the error cases. Every request checks its own status code, and most also check the body. It creates new emails on each run, so you can run it again.
+Import `postman/Independent-Makers-Marketplace.postman_collection.json` and run the folders in order against a running app. It has 52 requests: the sample walkthrough, both modules, paging on all five routes and the error cases. Every request checks its status code and body. It creates new emails on each run, so you can run it again.

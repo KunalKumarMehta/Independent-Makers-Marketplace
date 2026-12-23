@@ -2,12 +2,13 @@ package edu.sst.independentmakersmarketplace.repository;
 
 import edu.sst.independentmakersmarketplace.entity.SellerProfile;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.List;
 import java.util.Optional;
 
 public interface SellerProfileRepository extends JpaRepository<SellerProfile, Long> {
@@ -20,6 +21,7 @@ public interface SellerProfileRepository extends JpaRepository<SellerProfile, Lo
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<SellerProfile> findWithLockById(Long id);
 
-    @Query("select distinct p from SellerProfile p join p.tags t where lower(t) = lower(:tag) order by p.id")
-    List<SellerProfile> findDistinctByTag(@Param("tag") String tag);
+    @Query(value = "select distinct p from SellerProfile p join p.tags t where lower(t) = lower(:tag)",
+            countQuery = "select count(distinct p) from SellerProfile p join p.tags t where lower(t) = lower(:tag)")
+    Page<SellerProfile> findDistinctByTag(@Param("tag") String tag, Pageable pageable);
 }

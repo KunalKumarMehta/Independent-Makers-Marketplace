@@ -10,15 +10,15 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
-/** Rejects text with a NUL character, which PostgreSQL cannot store. Accepts null. */
-@Pattern(regexp = "[^\\x00]*")
+/** Rejects a NUL character and half of a surrogate pair (a broken emoji). PostgreSQL cannot store them. Accepts null. */
+@Pattern(regexp = "[^\\x00\\p{Cs}]*")
 @ReportAsSingleViolation
 @Constraint(validatedBy = {})
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.TYPE_USE})
 @Retention(RetentionPolicy.RUNTIME)
-public @interface NoNul {
+public @interface StorableText {
 
-    String message() default "must not contain a NUL character";
+    String message() default "must not contain a NUL or incomplete character";
 
     Class<?>[] groups() default {};
 
