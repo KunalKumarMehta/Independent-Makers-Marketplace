@@ -18,17 +18,18 @@ docker compose up -d --wait   # PostgreSQL 17 on localhost:5433
 
 Hibernate creates the tables on the first start and keeps existing data after that. The data lives in a Docker volume, so it survives restarts of the app and of the database. `docker compose down` keeps the volume. `docker compose down -v` deletes it.
 
-The defaults match `compose.yaml` and are for local development only. To change them, set environment variables or put them in a `.env` file in this folder. The file is gitignored, and both the app and Docker Compose read it. Write the values without quotes, for example `DB_PASSWORD=secret`: Compose removes quotes, but the app keeps them.
+The defaults match `compose.yaml` and are for local development only. To change them, set environment variables or put them in a `.env` file in this folder. The file is gitignored, and both the app and Docker Compose read it. Write the values without quotes, for example `DB_PASSWORD=secret`: Compose removes quotes, but the app keeps them. Use only letters and digits in `DB_USERNAME` and `DB_PASSWORD`, because Compose and the app read characters such as `$` differently.
 
 | Variable | Default |
 |---|---|
 | `DB_URL` | `jdbc:postgresql://localhost:5433/marketplace` |
 | `DB_USERNAME` | `marketplace` |
 | `DB_PASSWORD` | `marketplace` |
+| `SERVER_ADDRESS` | `127.0.0.1` (the API has no login, so only this machine can reach it) |
 
 PostgreSQL uses the username and password only when it creates the volume. To change them later, run `docker compose down -v` first.
 
-To use your own PostgreSQL server, create an empty database and set all three variables.
+To use your own PostgreSQL server, create an empty database and set the three `DB_` variables.
 
 | Table | Content |
 |---|---|
@@ -73,7 +74,9 @@ A page after the last one is a 200 with empty `content` and the correct totals. 
 
 ### Errors
 
-Every error has the same JSON body. `errors` maps field or parameter names to messages and is `{}` when the error is not about a field.
+Every error that reaches Spring MVC has the same JSON body. Requests refused earlier do not: Tomcat answers a malformed URL (such as an unencoded `[`) or an oversized header with an HTML 400, and TRACE gets Spring Boot's own 405 body.
+
+`errors` maps field or parameter names to messages and is `{}` when the error is not about a field.
 
 ```json
 {"status":400,"message":"Validation failed","path":"/api/profiles","errors":{"email":"must be a well-formed email address","tags[1]":"must not be blank"}}
@@ -151,7 +154,7 @@ Controllers accept and return only DTOs. The services map them to and from the e
 | `ownerId`, IDs in the path | Positive integer |
 | `tag` in a search | Required, 1 to 40 characters |
 
-- **Spaces** around names, descriptions and tags are removed before the length is checked. An email with spaces around it is a 400.
+- **Spaces** around names, descriptions and tags, including Unicode spaces such as the no-break space, are removed before the length is checked. The search `tag` is trimmed in the same way. An email with spaces around it is a 400.
 - **PUT** takes the full editable state. A missing or null field is a 400, so a client cannot clear a field by accident.
 - **PATCH** changes only the fields that are sent. **An explicit `null` is a 400.** `{}` is valid and changes nothing. `"tags": []` removes all tags. The PATCH DTOs are classes and not records, because Jackson gives a record `null` for an omitted field too.
 - **Tags** are replaced as a whole by PUT and PATCH. They keep their letter case. Search compares the complete tag and ignores case.
@@ -163,7 +166,7 @@ Controllers accept and return only DTOs. The services map them to and from the e
 
 ## Verification
 
-`./mvnw test` runs 82 tests against PostgreSQL. All pass.
+`./mvnw test` runs 95 tests against PostgreSQL. All pass.
 
 | Check | Result | Where |
 |---|---|---|
@@ -174,19 +177,22 @@ Controllers accept and return only DTOs. The services map them to and from the e
 | Mixed-case search, whole tag only, no duplicates, no results | Pass | `searchMatchesWholeTagInAnyCaseAndReturnsEachRecordOnce` |
 | Listings of an owner, of an owner without listings, of an unknown owner | Pass | `listingsAreFoundThroughTheirOwner` |
 | Invalid POST, PUT and PATCH bodies are a 400 that names the field, and change nothing | Pass | `invalidBodiesAreRejectedAndChangeNothing`, `lengthsAreCheckedAfterTrimming` |
+| POST and PUT store trimmed text, in both modules | Pass | `postAndPutStoreTrimmedText` |
 | Invalid IDs, tags, `page` and `size` are a 400 | Pass | `invalidParametersAreRejected`, `allCollectionsArePaged` |
 | All five paged routes: every record once, in ID order, correct totals, out-of-range page | Pass | `allCollectionsArePaged` |
 | A collection without matches | Pass | `collectionsWithoutMatchesAreFirstAndLastPage` |
 | A record with two matching tags is counted once | Pass | `searchCountsARecordOnceWhenTwoOfItsTagsMatch` |
 | Same error body for 400, 404, 405, 406 and 415 | Pass | `errorsHaveTheSameShape` |
-| A write whose `Accept` header excludes JSON is a 406 and changes nothing | Pass | `writeThatDoesNotAcceptJsonChangesNothing` |
-| Undecodable query string is a 400, multipart body a 415, on the real server | Pass | `HttpServerTests` |
+| A write whose `Accept` header excludes JSON in UTF-8 is a 406 and changes nothing | Pass | `writeThatDoesNotAcceptJsonChangesNothing` |
+| Undecodable query string is a 400, multipart body or wildcard `Content-Type` a 415, on the real server | Pass | `HttpServerTests` |
 | Simulated unexpected exception: safe 500, cause in the log | Pass | `GlobalExceptionHandlerTests` |
 | Lists stay in ID order after an update | Pass | `listsStayInIdOrderAfterAnUpdate` |
 | Missing record or owner is a 404 | Pass | `missingRecordsAndOwnersAreNotFound` |
 | Duplicate email is a 409 in any case | Pass | `emailOfAnotherProfileIsRejectedInAnyCase` |
 | Concurrent creates with one email: one succeeds, the rest are a 409 | Pass | `ConcurrencyTests` |
 | Concurrent patches of one record keep each other's changes | Pass | `ConcurrencyTests` |
+| Concurrent replaces of one record all succeed | Pass | `ConcurrencyTests` |
+| A read during updates never mixes old and new values | Pass | `ConcurrencyTests` |
 | Records survive a restart | Pass | By hand: created the sample, restarted the app, read both records again |
 
 ### Postman

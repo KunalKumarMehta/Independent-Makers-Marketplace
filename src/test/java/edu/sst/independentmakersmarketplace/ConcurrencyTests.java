@@ -2,9 +2,11 @@ package edu.sst.independentmakersmarketplace;
 
 import edu.sst.independentmakersmarketplace.dto.ProductCreateRequest;
 import edu.sst.independentmakersmarketplace.dto.ProductPatchRequest;
+import edu.sst.independentmakersmarketplace.dto.ProductReplaceRequest;
 import edu.sst.independentmakersmarketplace.dto.ProductResponse;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileCreateRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfilePatchRequest;
+import edu.sst.independentmakersmarketplace.dto.SellerProfileReplaceRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileResponse;
 import edu.sst.independentmakersmarketplace.exception.DuplicateSellerProfileEmailAddress;
 import edu.sst.independentmakersmarketplace.repository.ProductRepository;
@@ -25,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -87,6 +90,56 @@ class ConcurrencyTests {
         assertThat(statuses).containsOnly(200);
         assertThat(productService.findById(id))
                 .isEqualTo(new ProductResponse(id, "new name", "new text", List.of("new"), ownerId));
+    }
+
+    // Only the tags change. A change to the record itself would make the updates wait even without the row lock.
+    @RepeatedTest(5)
+    void replacesOfOneRecordRunOneAfterTheOther() throws Exception {
+        Long ownerId = createProfile().id();
+        Long id = productService.create(new ProductCreateRequest("old name", "old text", List.of("old"), ownerId)).id();
+        var profile = new SellerProfileReplaceRequest("old name", email, "old text", List.of("new"));
+        var listing = new ProductReplaceRequest("old name", "old text", List.of("new"), ownerId);
+
+        assertThat(runTogether(Collections.nCopies(4, () -> profileService.replace(ownerId, profile)))).containsOnly(200);
+        assertThat(runTogether(Collections.nCopies(4, () -> productService.replace(id, listing)))).containsOnly(200);
+    }
+
+    @Test
+    void readsDoNotMixOldAndNewValues() throws Exception {
+        Long ownerId = createProfile().id();
+        Long id = productService.create(new ProductCreateRequest("value0", "old text", List.of("value0"), ownerId)).id();
+        profileService.patch(ownerId, profilePatch(p -> {
+            p.setShopName("value0");
+            p.setTags(List.of("value0"));
+        }));
+        AtomicBoolean done = new AtomicBoolean();
+
+        runTogether(List.of(() -> {
+            for (int i = 1; !done.get(); i++) {
+                String value = "value" + i % 2;
+                profileService.patch(ownerId, profilePatch(p -> {
+                    p.setShopName(value);
+                    p.setTags(List.of(value));
+                }));
+                productService.patch(id, listingPatch(p -> {
+                    p.setName(value);
+                    p.setTags(List.of(value));
+                }));
+            }
+            return null;
+        }, () -> {
+            try {
+                for (int i = 0; i < 1000; i++) {
+                    SellerProfileResponse profile = profileService.findById(ownerId);
+                    assertThat(profile.tags()).containsExactly(profile.shopName());
+                    ProductResponse listing = productService.findById(id);
+                    assertThat(listing.tags()).containsExactly(listing.name());
+                }
+            } finally {
+                done.set(true);
+            }
+            return null;
+        }));
     }
 
     private SellerProfileResponse createProfile() {

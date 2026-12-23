@@ -6,6 +6,7 @@ import edu.sst.independentmakersmarketplace.dto.SellerProfilePatchRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileReplaceRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileResponse;
 import edu.sst.independentmakersmarketplace.dto.StorableText;
+import edu.sst.independentmakersmarketplace.dto.Trim;
 import edu.sst.independentmakersmarketplace.service.SellerProfileService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -13,7 +14,6 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
-import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.WebDataBinder;
@@ -30,8 +30,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-// With produces, a request that does not accept JSON is refused before it changes anything
-@RequestMapping(path = "/api/profiles", produces = MediaType.APPLICATION_JSON_VALUE)
+// With produces, a request that does not accept JSON in UTF-8 is refused before it changes anything
+@RequestMapping(path = "/api/profiles", produces = "application/json;charset=UTF-8")
 public class SellerProfileController {
 
     private final SellerProfileService service;
@@ -43,10 +43,10 @@ public class SellerProfileController {
     /** Trims the tag parameter before its length is checked. */
     @InitBinder
     void trimParameters(WebDataBinder binder) {
-        binder.registerCustomEditor(String.class, new StringTrimmerEditor(false));
+        binder.registerCustomEditor(String.class, Trim.editor());
     }
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public SellerProfileResponse create(@Valid @RequestBody SellerProfileCreateRequest request) {
         return service.create(request);
@@ -63,13 +63,13 @@ public class SellerProfileController {
         return service.findById(id);
     }
 
-    @PutMapping("/{id}")
+    @PutMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SellerProfileResponse replace(@PathVariable @Positive Long id,
                                          @Valid @RequestBody SellerProfileReplaceRequest request) {
         return service.replace(id, request);
     }
 
-    @PatchMapping("/{id}")
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SellerProfileResponse patch(@PathVariable @Positive Long id, @Valid @RequestBody SellerProfilePatchRequest request) {
         return service.patch(id, request);
     }

@@ -13,8 +13,9 @@ import java.util.Optional;
 
 public interface SellerProfileRepository extends JpaRepository<SellerProfile, Long> {
 
-    // lower() as in the stored emails. The derived query uses upper(), which treats i and the Turkish dotless i as equal.
-    @Query("select p from SellerProfile p where lower(p.email) = lower(:email)")
+    // Emails are stored in lower case, so the plain column matches and its unique index is used.
+    // The derived query uses upper(), which treats i and the Turkish dotless i as equal.
+    @Query("select p from SellerProfile p where p.email = lower(:email)")
     Optional<SellerProfile> findByEmailIgnoreCase(@Param("email") String email);
 
     /** For updates. Locks the row, so overlapping updates of one profile run one after the other. */

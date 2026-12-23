@@ -15,6 +15,7 @@ import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
@@ -29,13 +30,23 @@ import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** Runs against the configured PostgreSQL database. Every test is rolled back. */
+/**
+ * Runs against the configured PostgreSQL database. Every test is rolled back.
+ * Repeatable read, so rows that a running app adds meanwhile do not change the totals.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
+@Transactional(isolation = Isolation.REPEATABLE_READ)
 class ApiIntegrationTests {
 
     private static final long UNKNOWN_ID = Long.MAX_VALUE;
+    // Normal spaces, and Unicode spaces that String.trim() keeps
+    private static final String PADDED_PROFILE = """
+            {"shopName":" \\u2003%s\\u00a0 ","email":"%s","description":" \\u2003Some text\\u00a0 ","tags":[" \\u2003%s\\u00a0 "]}
+            """;
+    private static final String PADDED_LISTING = """
+            {"name":" \\u2003%s\\u00a0 ","description":" \\u2003Some text\\u00a0 ","tags":[" \\u2003%s\\u00a0 "],"ownerId":%d}
+            """;
 
     @Autowired MockMvc mvc;
     @Autowired EntityManager em;
@@ -240,6 +251,9 @@ class ApiIntegrationTests {
                 send(patch(c[0]), json.formatted("x".repeat(max))).andExpect(status().isOk());
                 send(patch(c[0]), json.formatted("x".repeat(min - 1))).andExpect(status().isBadRequest());
                 send(patch(c[0]), json.formatted("x".repeat(max + 1))).andExpect(status().isBadRequest());
+                // An em space and a no-break space, and a NUL that must not be trimmed away
+                send(patch(c[0]), json.formatted("\\u2003\\u00a0".repeat(min))).andExpect(status().isBadRequest());
+                send(patch(c[0]), json.formatted("x".repeat(min) + "\\u0000")).andExpect(status().isBadRequest());
             }
             send(patch(c[0]), "{\"tags\":[\"  %s  \"]}".formatted("x".repeat(40))).andExpect(status().isOk());
             send(patch(c[0]), "{\"tags\":[\"%s\"]}".formatted("x".repeat(41))).andExpect(status().isBadRequest());
@@ -259,8 +273,33 @@ class ApiIntegrationTests {
             send(request, listingBody).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors.keys()", containsInAnyOrder("name", "description", "tags[0]")));
         }
+        for (MockHttpServletRequestBuilder request : List.of(post("/api/profiles"), put(profile))) {
+            send(request, PADDED_PROFILE.formatted("a", "new" + email, "a\\u0000b")).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.keys()", containsInAnyOrder("shopName", "tags[0]")));
+        }
+        for (MockHttpServletRequestBuilder request : List.of(post("/api/listings"), put(listing))) {
+            send(request, PADDED_LISTING.formatted("a", "a\\u0000b", profileId)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors.keys()", containsInAnyOrder("name", "tags[0]")));
+        }
         send(patch(profile), "{\"email\":\"" + emailOfLength(254) + "\"}").andExpect(status().isOk());
         send(patch(profile), "{\"email\":\"" + emailOfLength(255) + "\"}").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void postAndPutStoreTrimmedText() throws Exception {
+        int n = 0;
+        for (MockHttpServletRequestBuilder request : List.of(post("/api/profiles"), put("/api/profiles/" + profileId))) {
+            send(request, PADDED_PROFILE.formatted("Shop", n++ + email, "mugs")).andExpect(status().is2xxSuccessful())
+                    .andExpect(jsonPath("$.shopName").value("Shop"))
+                    .andExpect(jsonPath("$.description").value("Some text"))
+                    .andExpect(jsonPath("$.tags", contains("mugs")));
+        }
+        for (MockHttpServletRequestBuilder request : List.of(post("/api/listings"), put("/api/listings/" + listingId))) {
+            send(request, PADDED_LISTING.formatted("Mug", "mugs", profileId)).andExpect(status().is2xxSuccessful())
+                    .andExpect(jsonPath("$.name").value("Mug"))
+                    .andExpect(jsonPath("$.description").value("Some text"))
+                    .andExpect(jsonPath("$.tags", contains("mugs")));
+        }
     }
 
     /** 64 of these letters fit in an email of 254 characters, but each becomes two characters in lower case. */
@@ -399,6 +438,8 @@ class ApiIntegrationTests {
                         .andExpect(jsonPath("$.errors.tag").exists());
             }
             mvc.perform(get(search).param("tag", "  " + "x".repeat(40) + "  ")).andExpect(status().isOk());
+            mvc.perform(get(search).param("tag", "\u2003" + (url.endsWith("profiles") ? ceramics : drinkware) + "\u00a0"))
+                    .andExpect(jsonPath("$.totalElements").value(1));
         }
         read("/api/profiles/search?tag=  " + ceramics + "  ").andExpect(jsonPath("$.totalElements").value(1));
         String owner = "/api/listings/by-owner/0";
@@ -422,6 +463,11 @@ class ApiIntegrationTests {
         isError(mvc.perform(delete("/api/profiles")), 405, "/api/profiles")
                 .andExpect(header().string("Allow", allOf(containsString("GET"), containsString("POST"))));
         isError(mvc.perform(post("/api/profiles").contentType(MediaType.TEXT_PLAIN).content("x")), 415, "/api/profiles");
+        String profile = "/api/profiles/" + profileId;
+        send(patch(profile), "{\"email\":null}").andExpect(jsonPath("$.errors.email").value("must not be null"));
+        send(patch(profile), "{\"tags\":\"x\"}").andExpect(jsonPath("$.errors.tags").value("has the wrong type"));
+        send(patch("/api/listings/" + listingId), "{\"ownerId\":99999999999999999999}")
+                .andExpect(jsonPath("$.errors.ownerId").value("is out of range"));
         isError(mvc.perform(get("/api/profiles").accept(MediaType.APPLICATION_XML)), 406, "/api/profiles");
     }
 
@@ -429,7 +475,9 @@ class ApiIntegrationTests {
     void writeThatDoesNotAcceptJsonChangesNothing() throws Exception {
         for (String url : new String[]{"/api/profiles/" + profileId, "/api/listings/" + listingId}) {
             String before = body(read(url));
-            isError(send(patch(url).accept(MediaType.APPLICATION_XML), "{\"description\":\"Changed\"}"), 406, url);
+            for (String accept : new String[]{"application/xml", "application/json;charset=utf-16"}) {
+                isError(send(patch(url).header("Accept", accept), "{\"description\":\"Changed\"}"), 406, url);
+            }
             read(url).andExpect(content().json(before, JsonCompareMode.STRICT));
         }
     }

@@ -59,7 +59,7 @@ public class SellerProfileService {
     }
 
     public SellerProfilePageResponse searchByTag(String tag, int page, int size) {
-        return toPage(profiles.findDistinctByTag(tag.trim(), Paging.byId(page, size)), page);
+        return toPage(profiles.findDistinctByTag(tag, Paging.byId(page, size)), page);
     }
 
     private static SellerProfile found(Long id, Optional<SellerProfile> profile) {

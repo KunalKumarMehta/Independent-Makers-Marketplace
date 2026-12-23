@@ -58,7 +58,7 @@ public class ProductService {
     }
 
     public ProductPageResponse searchByTag(String tag, int page, int size) {
-        return toPage(products.findDistinctByTag(tag.trim(), Paging.byId(page, size)), page);
+        return toPage(products.findDistinctByTag(tag, Paging.byId(page, size)), page);
     }
 
     public ProductPageResponse findByOwnerId(Long ownerId, int page, int size) {

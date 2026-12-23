@@ -1,6 +1,8 @@
 package edu.sst.independentmakersmarketplace;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -12,7 +14,8 @@ import java.net.http.HttpResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Requests that the real server handles differently from MockMvc. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// The tests call localhost, whatever SERVER_ADDRESS is
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
 class HttpServerTests {
 
     @LocalServerPort int port;
@@ -30,6 +33,17 @@ class HttpServerTests {
     void multipartBodyIsAnUnsupportedMediaType() throws Exception {
         HttpResponse<String> response = send(request("/api/profiles").header("Content-Type", "multipart/form-data")
                 .POST(HttpRequest.BodyPublishers.ofString("x")));
+
+        assertThat(response.statusCode()).isEqualTo(415);
+        assertThat(response.body()).contains("\"status\":415");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST, /api/profiles", "PUT, /api/profiles/1", "PATCH, /api/profiles/1",
+            "POST, /api/listings", "PUT, /api/listings/1", "PATCH, /api/listings/1"})
+    void wildcardContentTypeIsAnUnsupportedMediaType(String method, String path) throws Exception {
+        HttpResponse<String> response = send(request(path).header("Content-Type", "*/*")
+                .method(method, HttpRequest.BodyPublishers.ofString("{}")));
 
         assertThat(response.statusCode()).isEqualTo(415);
         assertThat(response.body()).contains("\"status\":415");
