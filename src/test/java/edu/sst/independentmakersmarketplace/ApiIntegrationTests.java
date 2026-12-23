@@ -71,17 +71,19 @@ class ApiIntegrationTests {
     @Test
     void searchMatchesWholeTagInAnyCaseAndReturnsEachRecordOnce() throws Exception {
         // Two tags that both match the search must not return the record twice
-        send(patch("/api/profiles/" + profileId), "{\"tags\":[\"%s\",\"%s\",\"other\"]}"
+        send(patch("/api/profiles/" + profileId), "{\"tags\":[\"%s\",\"%s\",\" other \"]}"
                 .formatted(ceramics, ceramics.toUpperCase())).andExpect(status().isOk());
-        send(patch("/api/listings/" + listingId), "{\"tags\":[\"%s\",\"%s\",\"other\"]}"
+        send(patch("/api/listings/" + listingId), "{\"tags\":[\"%s\",\"%s\",\" other \"]}"
                 .formatted(drinkware, drinkware.toUpperCase())).andExpect(status().isOk());
 
         read("/api/profiles/search?tag=C" + ceramics.substring(1))
                 .andExpect(jsonPath("$[*].id", contains(profileId)))
-                .andExpect(jsonPath("$[0].tags", hasSize(3)));
+                .andExpect(jsonPath("$[0].tags", hasSize(3)))
+                .andExpect(jsonPath("$[0].tags", hasItem("other")));
         read("/api/listings/search?tag=D" + drinkware.substring(1))
                 .andExpect(jsonPath("$[*].id", contains(listingId)))
-                .andExpect(jsonPath("$[0].tags", hasSize(3)));
+                .andExpect(jsonPath("$[0].tags", hasSize(3)))
+                .andExpect(jsonPath("$[0].tags", hasItem("other")));
 
         String partOfTag = run.substring(1);
         read("/api/profiles/search?tag=" + partOfTag).andExpect(content().json("[]"));
@@ -162,6 +164,10 @@ class ApiIntegrationTests {
             PATCH | /api/profiles/%d | {"shopName":" "}
             PATCH | /api/profiles/%d | {"shopName":"\\u0001"}
             PATCH | /api/profiles/%d | {"email":""}
+            POST  | /api/profiles    | {"shopName":"a\\u0000b","email":"a@example.test","description":"d"}
+            PATCH | /api/profiles/%d | {"tags":["a\\u0000b"]}
+            PATCH | /api/listings/%d | {"description":"a\\u0000b"}
+            PUT   | /api/listings/%d | {"name":"n","description":"d"}
             POST  | /api/listings    | {"name":"n","description":"d"}
             POST  | /api/listings    | {"name":"n","description":"d","ownerId":1.9}
             PUT   | /api/listings/%d | {"name":"n","tags":[]}
@@ -174,11 +180,58 @@ class ApiIntegrationTests {
     }
 
     @Test
+    void tooLongValuesAreRejected() throws Exception {
+        String profile = "/api/profiles/" + profileId;
+        String listing = "/api/listings/" + listingId;
+        for (String[] c : new String[][]{{profile, "shopName"}, {listing, "name"}}) {
+            send(patch(c[0]), "{\"%s\":\"%s\"}".formatted(c[1], "x".repeat(255))).andExpect(status().isOk());
+            send(patch(c[0]), "{\"%s\":\"%s\"}".formatted(c[1], "x".repeat(256))).andExpect(status().isBadRequest());
+            send(patch(c[0]), "{\"description\":\"%s\"}".formatted("x".repeat(2001))).andExpect(status().isBadRequest());
+            send(patch(c[0]), "{\"tags\":[\"%s\"]}".formatted("x".repeat(51))).andExpect(status().isBadRequest());
+        }
+        // POST and PUT have their own DTOs
+        String profileBody = "{\"shopName\":\"s\",\"email\":\"a@example.test\",\"description\":\"%s\",\"tags\":[]}"
+                .formatted("x".repeat(2001));
+        String listingBody = "{\"name\":\"n\",\"description\":\"%s\",\"tags\":[],\"ownerId\":%d}"
+                .formatted("x".repeat(2001), profileId);
+        send(post("/api/profiles"), profileBody).andExpect(status().isBadRequest());
+        send(put(profile), profileBody).andExpect(status().isBadRequest());
+        send(post("/api/listings"), listingBody).andExpect(status().isBadRequest());
+        send(put(listing), listingBody).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void emptyTagsArrayRemovesTheTagsOfAListing() throws Exception {
+        send(patch("/api/listings/" + listingId), "{\"tags\":[]}").andExpect(status().isOk());
+
+        read("/api/listings/" + listingId).andExpect(jsonPath("$.tags", empty()));
+    }
+
+    @Test
+    void listsStayInIdOrderAfterAnUpdate() throws Exception {
+        int second = id(send(post("/api/listings"),
+                "{\"name\":\"n\",\"description\":\"d\",\"tags\":[\"%s\"],\"ownerId\":%d}"
+                        .formatted(drinkware, profileId)).andExpect(status().isCreated()));
+        send(patch("/api/listings/" + listingId), "{\"name\":\"New\"}").andExpect(status().isOk());
+
+        read("/api/listings/by-owner/" + profileId).andExpect(jsonPath("$[*].id", contains(listingId, second)));
+        read("/api/listings/search?tag=" + drinkware).andExpect(jsonPath("$[*].id", contains(listingId, second)));
+        read("/api/listings").andExpect(jsonPath("$[-2:].id", contains(listingId, second)));
+    }
+
+    @Test
+    void emailsThatDifferOnlyInDotlessIAreDifferent() throws Exception {
+        createProfile("i" + run + "@example.test");
+        createProfile("\u0131" + run + "@example.test");
+    }
+
+    @Test
     void invalidParametersAreRejected() throws Exception {
         for (String url : new String[]{"/api/profiles", "/api/listings"}) {
             mvc.perform(get(url + "/abc")).andExpect(status().isBadRequest());
             mvc.perform(get(url + "/search")).andExpect(status().isBadRequest());
             mvc.perform(get(url + "/search?tag= ")).andExpect(status().isBadRequest());
+            mvc.perform(get(url + "/search").param("tag", "a\0b")).andExpect(status().isBadRequest());
         }
     }
 

@@ -12,12 +12,14 @@ import java.util.Optional;
 
 public interface SellerProfileRepository extends JpaRepository<SellerProfile, Long> {
 
-    Optional<SellerProfile> findByEmailIgnoreCase(String email);
+    // lower() as in the stored emails. The derived query uses upper(), which treats i and the Turkish dotless i as equal.
+    @Query("select p from SellerProfile p where lower(p.email) = lower(:email)")
+    Optional<SellerProfile> findByEmailIgnoreCase(@Param("email") String email);
 
     /** For updates. Locks the row, so overlapping updates of one profile run one after the other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<SellerProfile> findWithLockById(Long id);
 
-    @Query("select distinct p from SellerProfile p join p.tags t where lower(t) = lower(:tag)")
+    @Query("select distinct p from SellerProfile p join p.tags t where lower(t) = lower(:tag) order by p.id")
     List<SellerProfile> findDistinctByTag(@Param("tag") String tag);
 }

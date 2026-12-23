@@ -9,8 +9,8 @@ import java.util.Set;
 
 /** Body of PUT /api/profiles/{id}. Every field is required. An empty tags array removes all tags. */
 public record SellerProfileReplaceRequest(
-        @NotBlank @Size(max = 255) String shopName,
+        @NotBlank @Size(max = 255) @NoNul String shopName,
         @NotBlank @Email @Size(max = 255) String email,
-        @NotBlank @Size(max = 2000) String description,
-        @NotNull Set<@NotBlank @Size(max = 50) String> tags) {
+        @NotBlank @Size(max = 2000) @NoNul String description,
+        @NotNull Set<@NotBlank @Size(max = 50) @NoNul String> tags) {
 }

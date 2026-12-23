@@ -12,10 +12,11 @@ import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
 
-    @Query("select distinct p from Product p join p.tags t where lower(t) = lower(:tag)")
+    @Query("select distinct p from Product p join p.tags t where lower(t) = lower(:tag) order by p.id")
     List<Product> findDistinctByTag(@Param("tag") String tag);
 
-    List<Product> findByOwner_Id(Long ownerId);
+    @Query("select p from Product p where p.owner.id = :ownerId order by p.id")
+    List<Product> findByOwner_Id(@Param("ownerId") Long ownerId);
 
     /** For updates. Locks the row, so overlapping updates of one listing run one after the other. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

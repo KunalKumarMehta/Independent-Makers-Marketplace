@@ -7,8 +7,10 @@ import edu.sst.independentmakersmarketplace.dto.ProductResponse;
 import edu.sst.independentmakersmarketplace.entity.Product;
 import edu.sst.independentmakersmarketplace.repository.ProductRepository;
 import edu.sst.independentmakersmarketplace.repository.SellerProfileRepository;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -18,7 +20,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
+// Repeatable read, so a record and its tags come from the same moment
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class ProductService {
 
     private final ProductRepository products;
@@ -33,12 +36,11 @@ public class ProductService {
     public ProductResponse create(ProductCreateRequest request) {
         Product product = new Product();
         product.setOwner(profiles.findById(request.ownerId()).orElseThrow(() -> ownerNotFound(request.ownerId())));
-        return save(product, request.name(), request.description(),
-                request.tags() == null ? Set.of() : request.tags());
+        return save(product, request.name(), request.description(), request.tags());
     }
 
     public List<ProductResponse> findAll() {
-        return products.findAll().stream().map(ProductService::toResponse).toList();
+        return products.findAll(Sort.by("id")).stream().map(ProductService::toResponse).toList();
     }
 
     public ProductResponse findById(Long id) {

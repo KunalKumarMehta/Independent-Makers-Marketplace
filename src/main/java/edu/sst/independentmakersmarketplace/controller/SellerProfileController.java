@@ -1,5 +1,6 @@
 package edu.sst.independentmakersmarketplace.controller;
 
+import edu.sst.independentmakersmarketplace.dto.NoNul;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileCreateRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfilePatchRequest;
 import edu.sst.independentmakersmarketplace.dto.SellerProfileReplaceRequest;
@@ -59,7 +60,7 @@ public class SellerProfileController {
     }
 
     @GetMapping("/search")
-    public List<SellerProfileResponse> searchByTag(@RequestParam @NotBlank String tag) {
+    public List<SellerProfileResponse> searchByTag(@RequestParam @NotBlank @NoNul String tag) {
         return service.searchByTag(tag);
     }
 }

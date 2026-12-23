@@ -8,8 +8,10 @@ import edu.sst.independentmakersmarketplace.entity.SellerProfile;
 import edu.sst.independentmakersmarketplace.repository.SellerProfileRepository;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -20,7 +22,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
-@Transactional(readOnly = true)
+// Repeatable read, so a record and its tags come from the same moment
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class SellerProfileService {
 
     private final SellerProfileRepository profiles;
@@ -31,12 +34,11 @@ public class SellerProfileService {
 
     @Transactional
     public SellerProfileResponse create(SellerProfileCreateRequest request) {
-        return save(new SellerProfile(), request.shopName(), request.email(), request.description(),
-                request.tags() == null ? Set.of() : request.tags());
+        return save(new SellerProfile(), request.shopName(), request.email(), request.description(), request.tags());
     }
 
     public List<SellerProfileResponse> findAll() {
-        return profiles.findAll().stream().map(SellerProfileService::toResponse).toList();
+        return profiles.findAll(Sort.by("id")).stream().map(SellerProfileService::toResponse).toList();
     }
 
     public SellerProfileResponse findById(Long id) {

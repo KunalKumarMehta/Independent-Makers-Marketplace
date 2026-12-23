@@ -8,8 +8,8 @@ import java.util.Set;
 
 /** Body of POST /api/listings. Tags are optional and default to none. */
 public record ProductCreateRequest(
-        @NotBlank @Size(max = 255) String name,
-        @NotBlank @Size(max = 2000) String description,
-        Set<@NotBlank @Size(max = 50) String> tags,
+        @NotBlank @Size(max = 255) @NoNul String name,
+        @NotBlank @Size(max = 2000) @NoNul String description,
+        Set<@NotBlank @Size(max = 50) @NoNul String> tags,
         @NotNull Long ownerId) {
 }

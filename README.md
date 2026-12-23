@@ -18,7 +18,7 @@ docker compose up -d --wait   # PostgreSQL 17 on localhost:5433
 
 Hibernate creates the tables on the first start and keeps existing data after that. The data lives in a Docker volume, so it survives restarts of the app and of the database. `docker compose down` keeps the volume. `docker compose down -v` deletes it.
 
-The defaults match `compose.yaml` and are for local development only. To change them, set environment variables or put them in a `.env` file in this folder. The file is gitignored, and both the app and Docker Compose read it.
+The defaults match `compose.yaml` and are for local development only. To change them, set environment variables or put them in a `.env` file in this folder. The file is gitignored, and both the app and Docker Compose read it. Write the values without quotes, for example `DB_PASSWORD=secret`: Compose removes quotes, but the app keeps them.
 
 | Variable | Default |
 |---|---|
@@ -55,7 +55,7 @@ To use your own PostgreSQL server, create an empty database and set all three va
 | GET | `/api/listings/search?tag=drinkware` | 200 | 400 |
 | GET | `/api/listings/by-owner/{ownerId}` | 200 | 400, 404 (owner) |
 
-400 is invalid input, 404 a missing record or owner, 409 an email that another profile uses. A list or search without matches returns `[]`.
+400 is invalid input, 404 a missing record or owner, 409 an email that another profile uses. A list or search without matches returns `[]`. Lists and searches are sorted by ID.
 
 ### Examples
 
@@ -125,11 +125,11 @@ Controllers accept and return only DTOs. The services map them to and from the e
 - **IDs** are generated. An `id` in a request body is ignored, like any other unknown field.
 - **Emails** are stored in lower case. The unique constraint then also rejects an email that differs only in case, even when two requests arrive at the same time.
 - **Overlapping updates** of one record run one after the other (row lock), so two PATCH requests on different fields both keep their change.
-- Spaces around names, descriptions and tags are removed. Limits: 255 characters for names and emails, 2000 for descriptions, 50 per tag.
+- Spaces around names, descriptions and tags are removed. Limits: 255 characters for names and emails, 2000 for descriptions, 50 per tag. Text with a NUL character (`\u0000`) is a 400, because PostgreSQL cannot store it.
 
 ## Verification
 
-`./mvnw test` runs 31 tests against PostgreSQL. All pass.
+`./mvnw test` runs 39 tests against PostgreSQL. All pass.
 
 | Check | Result | Where |
 |---|---|---|
@@ -139,7 +139,8 @@ Controllers accept and return only DTOs. The services map them to and from the e
 | PATCH of one field keeps the rest, null is ignored | Pass | `patchChangesOnlySentFieldsAndTreatsNullAsOmitted` |
 | Mixed-case search, whole tag only, no duplicates, no results | Pass | `searchMatchesWholeTagInAnyCaseAndReturnsEachRecordOnce` |
 | Listings of an owner, of an owner without listings, of an unknown owner | Pass | `listingsAreFoundThroughTheirOwner` |
-| Invalid input is a 400 | Pass | `invalidBodiesAreRejected`, `invalidParametersAreRejected` |
+| Invalid input is a 400 | Pass | `invalidBodiesAreRejected`, `invalidParametersAreRejected`, `tooLongValuesAreRejected` |
+| Lists stay in ID order after an update | Pass | `listsStayInIdOrderAfterAnUpdate` |
 | Missing record or owner is a 404 | Pass | `missingRecordsAndOwnersAreNotFound` |
 | Duplicate email is a 409 in any case | Pass | `emailOfAnotherProfileIsRejectedInAnyCase` |
 | Concurrent creates with one email: one succeeds, the rest are a 409 | Pass | `ConcurrencyTests` |

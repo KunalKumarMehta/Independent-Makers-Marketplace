@@ -11,7 +11,7 @@ import java.util.Set;
  * There is no ownerId, because a listing stays with the seller who created it.
  */
 public record ProductReplaceRequest(
-        @NotBlank @Size(max = 255) String name,
-        @NotBlank @Size(max = 2000) String description,
-        @NotNull Set<@NotBlank @Size(max = 50) String> tags) {
+        @NotBlank @Size(max = 255) @NoNul String name,
+        @NotBlank @Size(max = 2000) @NoNul String description,
+        @NotNull Set<@NotBlank @Size(max = 50) @NoNul String> tags) {
 }
